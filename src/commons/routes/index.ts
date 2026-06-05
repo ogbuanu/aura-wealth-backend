@@ -6,12 +6,22 @@ export type RouteType = {
   method: RequestMethod;
 };
 
+/**
+ * Central route registry.
+ * All paths are expressed relative to the app root (no leading '/').
+ * Controllers consume these via `@Post(route.auth.POSTsignup.path)` etc.
+ * so path strings live in exactly one place.
+ */
 export const route = {
   auth: {
-    POSTsignup:       { name: 'POSTsignup',       path: 'api/auth/signup',        method: RequestMethod.POST },
-    POSTsignin:       { name: 'POSTsignin',        path: 'api/auth/signin',        method: RequestMethod.POST },
-    POST2faGenerate:  { name: 'POST2faGenerate',   path: 'api/auth/2fa/generate',  method: RequestMethod.POST },
-    POST2faVerify:    { name: 'POST2faVerify',      path: 'api/auth/2fa/verify',    method: RequestMethod.POST },
+    POSTsignup:                   { name: 'POSTsignup',                   path: 'api/auth/signup',                        method: RequestMethod.POST },
+    POSTsignin:                   { name: 'POSTsignin',                   path: 'api/auth/signin',                        method: RequestMethod.POST },
+    POST2faGenerate:              { name: 'POST2faGenerate',              path: 'api/auth/2fa/generate',                  method: RequestMethod.POST },
+    POST2faVerify:                { name: 'POST2faVerify',                path: 'api/auth/2fa/verify',                    method: RequestMethod.POST },
+    POSTforgotPassword:           { name: 'POSTforgotPassword',           path: 'api/auth/forgot-password',               method: RequestMethod.POST },
+    POSTresetPassword:            { name: 'POSTresetPassword',            path: 'api/auth/reset-password',                method: RequestMethod.POST },
+    POSTchangePasswordRequest:    { name: 'POSTchangePasswordRequest',    path: 'api/auth/change-password/request',       method: RequestMethod.POST },
+    POSTchangePasswordConfirm:    { name: 'POSTchangePasswordConfirm',    path: 'api/auth/change-password/confirm',       method: RequestMethod.POST },
   },
   kyc: {
     GETstatus:   { name: 'GETstatus',   path: 'api/kyc/status',  method: RequestMethod.GET  },
@@ -37,8 +47,21 @@ export const route = {
   },
 };
 
+/**
+ * Returns every route that requires a valid JWT.
+ * The AuthMiddleware is applied to exactly these routes in AppModule.
+ *
+ * NOTE: signup / signin / forgot-password / reset-password are intentionally
+ * excluded — they must be reachable without a token.
+ */
 export function getPrivateRoutes(): RouteType[] {
   return [
+    // 2FA endpoints need an authenticated user to read/write their secret
+    route.auth.POST2faGenerate,
+    route.auth.POST2faVerify,
+    // Change-password flows are authenticated by definition
+    route.auth.POSTchangePasswordRequest,
+    route.auth.POSTchangePasswordConfirm,
     ...Object.values(route.kyc),
     ...Object.values(route.dashboard),
     ...Object.values(route.finance),

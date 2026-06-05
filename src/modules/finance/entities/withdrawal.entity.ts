@@ -5,6 +5,7 @@ import {
   ManyToOne,
   JoinColumn,
   CreateDateColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 import { WithdrawalStatus } from '../../../commons/constants';
 import { User } from '../../user/entities/user.entity';
@@ -31,6 +32,9 @@ export class Withdrawal {
 
   @CreateDateColumn({ type: 'timestamp' })
   createdAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamp' })
+  updatedAt: Date;
 
   @ManyToOne(() => User)
   @JoinColumn({ name: 'userId' })

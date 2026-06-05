@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
+  UpdateDateColumn,
   JoinColumn,
   OneToOne,
 } from 'typeorm';
@@ -43,6 +44,9 @@ export class Kyc {
 
   @CreateDateColumn({ type: 'timestamp' })
   submittedAt: Date;
+
+  @UpdateDateColumn({ type: 'timestamp' })
+  updatedAt: Date;
 
   @OneToOne(() => User)
   @JoinColumn({ name: 'userId' })
