@@ -1,0 +1,46 @@
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { DatabaseModule } from './database/database.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { KycModule } from './modules/kyc/kyc.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { FinanceModule } from './modules/finance/finance.module';
+import { InvestmentModule } from './modules/investment/investment.module';
+import { ReferralModule } from './modules/referral/referral.module';
+import { CorsMiddleware } from './commons/middleware/cors.middleware';
+import { AuthMiddleware } from './commons/middleware/auth.middleware';
+import { getPrivateRoutes } from './commons/routes';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    DatabaseModule,
+    AuthModule,
+    KycModule,
+    DashboardModule,
+    FinanceModule,
+    InvestmentModule,
+    ReferralModule,
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CorsMiddleware).forRoutes({ path: '*', method: RequestMethod.ALL });
+
+    const privateRoutes = getPrivateRoutes().map((r) => ({
+      path: r.path,
+      method: r.method,
+    }));
+
+    consumer.apply(AuthMiddleware).forRoutes(...privateRoutes);
+  }
+}
