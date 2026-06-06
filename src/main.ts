@@ -33,7 +33,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);
 
-  const PORT = process.env.PORT || 3000;
+  const PORT = process.env.PORT || 4000;
   await app.listen(PORT);
   console.log(`Aura Wealth API running on http://localhost:${PORT}`);
   console.log(`Swagger docs at http://localhost:${PORT}/api/docs`);
