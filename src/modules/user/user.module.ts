@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DatabaseModule } from '../../database/database.module';
 import { NotificationModule } from '../notification/notification.module';
+import { ActivityModule } from '../activity/activity.module';
 import { AuthService } from './services/auth.service';
 import UserProvider from './providers/user.provider';
 import ReferralProvider from '../referral/providers/referral.provider';
@@ -34,6 +35,7 @@ import ReferralProvider from '../referral/providers/referral.provider';
       }),
     }),
     NotificationModule,
+    ActivityModule,
   ],
   providers: [AuthService, UserProvider, ReferralProvider],
   exports: [AuthService, UserProvider, ReferralProvider],

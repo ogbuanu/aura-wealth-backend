@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { REPOSITORY_KEYS, InvestmentStatus, ClaimOption } from '../../../commons/constants';
+import { REPOSITORY_KEYS, InvestmentStatus, ClaimOption, AuditAction, NotificationType } from '../../../commons/constants';
 import { IResponse } from '../../../commons/interfaces';
 import { successResponse, errorResponse } from '../../../commons/utils/helper';
 import { Utils } from '../../../commons/utils';
@@ -7,6 +7,8 @@ import { InvestmentRepository } from '../repositories/investment.repository';
 import { DepositRepository } from '../../finance/repositories/deposit.repository';
 import { UserRepository } from '../../user/repositories/user.repository';
 import { ReferralProgressRepository } from '../../referral/repositories/referral-progress.repository';
+import { AuditLogService } from '../../activity/services/audit-log.service';
+import { UserNotificationService } from '../../notification/services/user-notification.service';
 import { AllocateInvestmentDto } from '../dtos/allocate-investment.dto';
 import { ClaimOptionsDto } from '../dtos/claim-options.dto';
 
@@ -23,6 +25,8 @@ export class InvestmentService {
     private readonly userRepository: UserRepository,
     @Inject(REPOSITORY_KEYS.REFERRAL_PROGRESS_REPOSITORY)
     private readonly referralProgressRepository: ReferralProgressRepository,
+    private readonly auditLogService: AuditLogService,
+    private readonly notificationService: UserNotificationService,
   ) {}
 
   async allocate(userId: string, dto: AllocateInvestmentDto): Promise<IResponse<any>> {
@@ -51,6 +55,9 @@ export class InvestmentService {
       });
 
       await this.triggerReferralMilestoneHook(userId);
+
+      this.auditLogService.log(userId, AuditAction.INVESTMENT_ALLOCATED, `Investment allocated: ${dto.amount} in ${dto.packageName}`).catch(() => {});
+      this.notificationService.create(userId, NotificationType.INVESTMENT, 'Investment Allocated', `${dto.amount} has been locked into the ${dto.packageName} package at ${dto.targetRoi}% target ROI.`).catch(() => {});
 
       return successResponse(
         {
@@ -119,6 +126,8 @@ export class InvestmentService {
           { id: dto.investmentId },
           { status: InvestmentStatus.WITHDRAWN },
         );
+        this.auditLogService.log(userId, AuditAction.INVESTMENT_CLAIMED, `Investment withdrawn: ${investment.amount} from ${investment.packageName}`).catch(() => {});
+        this.notificationService.create(userId, NotificationType.INVESTMENT, 'Investment Withdrawn', `Your matured investment of ${investment.amount} from the ${investment.packageName} package has been credited to your balance.`).catch(() => {});
         return successResponse(
           { investmentId: dto.investmentId, action: 'WITHDRAWN', amount: investment.amount },
           'Investment withdrawn to balance successfully',

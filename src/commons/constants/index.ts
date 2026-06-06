@@ -7,6 +7,8 @@ export const REPOSITORY_KEYS = {
   INVESTMENT_REPOSITORY: 'INVESTMENT_REPOSITORY',
   WITHDRAWAL_REPOSITORY: 'WITHDRAWAL_REPOSITORY',
   REFERRAL_PROGRESS_REPOSITORY: 'REFERRAL_PROGRESS_REPOSITORY',
+  USER_NOTIFICATION_REPOSITORY: 'USER_NOTIFICATION_REPOSITORY',
+  AUDIT_LOG_REPOSITORY: 'AUDIT_LOG_REPOSITORY',
 };
 
 export enum UserStatus {
@@ -68,20 +70,60 @@ export const EMAIL_QUEUE = 'email';
  * Each value maps to a distinct email template.
  */
 export enum EmailJobType {
-  /** Welcome email + post-registration OTP for email verification. */
   REGISTRATION_OTP = 'registration-otp',
-  /** OTP to initiate a password reset (unauthenticated flow). */
   FORGOT_PASSWORD_OTP = 'forgot-password-otp',
-  /** OTP to confirm a password change (authenticated flow). */
   CHANGE_PASSWORD_OTP = 'change-password-otp',
 }
 
 /**
- * Identifies which user-facing flow issued the stored OTP.
- * Prevents an OTP from one flow being replayed against another.
+ * Identifies which user-facing flow issued the stored OTP so an OTP from
+ * one flow cannot be replayed against a different one.
  */
 export enum OtpPurpose {
   EMAIL_VERIFICATION = 'EMAIL_VERIFICATION',
   FORGOT_PASSWORD = 'FORGOT_PASSWORD',
   CHANGE_PASSWORD = 'CHANGE_PASSWORD',
+}
+
+// ── In-app notifications ──────────────────────────────────────────────────────
+
+/**
+ * Categorises in-app notifications so the frontend can apply icons/colours
+ * per type without inspecting the message body.
+ */
+export enum NotificationType {
+  /** Account lifecycle events (signup, email verified, etc.) */
+  ACCOUNT = 'ACCOUNT',
+  /** Deposit-related events */
+  DEPOSIT = 'DEPOSIT',
+  /** Withdrawal-related events */
+  WITHDRAWAL = 'WITHDRAWAL',
+  /** Investment allocation / maturity events */
+  INVESTMENT = 'INVESTMENT',
+  /** Security events (password change, 2FA toggle) */
+  SECURITY = 'SECURITY',
+  /** Generic platform / admin messages */
+  SYSTEM = 'SYSTEM',
+}
+
+// ── Audit log ────────────────────────────────────────────────────────────────
+
+/**
+ * Exhaustive list of auditable user actions.
+ * Add a new value here whenever a new action needs to be logged.
+ */
+export enum AuditAction {
+  SIGNUP = 'SIGNUP',
+  SIGNIN = 'SIGNIN',
+  EMAIL_VERIFIED = 'EMAIL_VERIFIED',
+  PASSWORD_RESET_REQUESTED = 'PASSWORD_RESET_REQUESTED',
+  PASSWORD_RESET = 'PASSWORD_RESET',
+  PASSWORD_CHANGED = 'PASSWORD_CHANGED',
+  PROFILE_UPDATED = 'PROFILE_UPDATED',
+  TWO_FA_ENABLED = 'TWO_FA_ENABLED',
+  DEPOSIT_INITIATED = 'DEPOSIT_INITIATED',
+  DEPOSIT_CONFIRMED = 'DEPOSIT_CONFIRMED',
+  WITHDRAWAL_REQUESTED = 'WITHDRAWAL_REQUESTED',
+  INVESTMENT_ALLOCATED = 'INVESTMENT_ALLOCATED',
+  INVESTMENT_CLAIMED = 'INVESTMENT_CLAIMED',
 }

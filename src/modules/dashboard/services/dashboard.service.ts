@@ -1,14 +1,18 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { REPOSITORY_KEYS, KycStatus } from '../../../commons/constants';
+import { REPOSITORY_KEYS, KycStatus, AuditAction, NotificationType } from '../../../commons/constants';
 import { IResponse } from '../../../commons/interfaces';
 import { successResponse, errorResponse } from '../../../commons/utils/helper';
 import { Utils } from '../../../commons/utils';
+import { generateCloudinaryCredentials } from '../../../commons/utils/cloudinary';
 import { UserRepository } from '../../user/repositories/user.repository';
 import { KycRepository } from '../../kyc/repositories/kyc.repository';
 import { DepositRepository } from '../../finance/repositories/deposit.repository';
 import { InvestmentRepository } from '../../investment/repositories/investment.repository';
 import { WithdrawalRepository } from '../../finance/repositories/withdrawal.repository';
+import { AuditLogService } from '../../activity/services/audit-log.service';
+import { UserNotificationService } from '../../notification/services/user-notification.service';
 import { UpdateSettingsDto } from '../dtos/update-settings.dto';
+import { UpdateProfileDto } from '../dtos/update-profile.dto';
 
 @Injectable()
 export class DashboardService {
@@ -25,6 +29,8 @@ export class DashboardService {
     private readonly investmentRepository: InvestmentRepository,
     @Inject(REPOSITORY_KEYS.WITHDRAWAL_REPOSITORY)
     private readonly withdrawalRepository: WithdrawalRepository,
+    private readonly auditLogService: AuditLogService,
+    private readonly notificationService: UserNotificationService,
   ) {}
 
   /**
@@ -115,30 +121,63 @@ export class DashboardService {
   }
 
   async updateSettings(userId: string, dto: UpdateSettingsDto): Promise<IResponse<any>> {
+    const updates: Record<string, any> = {};
+    if (dto.firstName    !== undefined) updates.firstName    = dto.firstName;
+    if (dto.lastName     !== undefined) updates.lastName     = dto.lastName;
+    if (dto.profilePicture !== undefined) updates.profilePicture = dto.profilePicture;
+    if (Object.keys(updates).length === 0) return errorResponse(null, 'No fields provided to update');
+    return this.applyProfileUpdate(userId, updates);
+  }
+
+  /**
+   * Updates firstName, lastName, and/or profilePicture (Cloudinary URL).
+   * Logs the change in the audit trail and pushes an in-app notification.
+   */
+  async updateProfile(userId: string, dto: UpdateProfileDto): Promise<IResponse<any>> {
+    const updates: Record<string, any> = {};
+    if (dto.firstName      !== undefined) updates.firstName      = dto.firstName;
+    if (dto.lastName       !== undefined) updates.lastName       = dto.lastName;
+    if (dto.profilePicture !== undefined) updates.profilePicture = dto.profilePicture;
+    if (Object.keys(updates).length === 0) return errorResponse(null, 'No fields provided to update');
+    return this.applyProfileUpdate(userId, updates);
+  }
+
+  /** Shared implementation used by both updateSettings and updateProfile. */
+  private async applyProfileUpdate(userId: string, updates: Record<string, any>): Promise<IResponse<any>> {
     try {
-      const updates: Record<string, any> = {};
-      if (dto.firstName !== undefined) updates.firstName = dto.firstName;
-      if (dto.lastName !== undefined) updates.lastName = dto.lastName;
-      if (dto.profilePicture !== undefined) updates.profilePicture = dto.profilePicture;
-
-      if (Object.keys(updates).length === 0) {
-        return errorResponse(null, 'No fields provided to update');
-      }
-
       await this.userRepository.updateByField({ id: userId }, updates);
       const user = await this.userRepository.fetchByField({ id: userId });
 
+      this.auditLogService.log(userId, AuditAction.PROFILE_UPDATED, 'Profile updated').catch(() => {});
+      this.notificationService
+        .create(userId, NotificationType.ACCOUNT, 'Profile Updated', 'Your profile information has been updated.')
+        .catch(() => {});
+
       return successResponse(
-        {
-          firstName: user.firstName,
-          lastName: user.lastName,
-          profilePicture: user.profilePicture,
-        },
+        { firstName: user.firstName, lastName: user.lastName, profilePicture: user.profilePicture },
         'Profile updated successfully',
       );
     } catch (error: any) {
       this.logger.debug(error);
       return errorResponse(error, error.message || 'Profile update failed');
+    }
+  }
+
+  /**
+   * Returns a signed Cloudinary credential set for direct browser uploads.
+   *
+   * Frontend flow:
+   *  1. Call this endpoint to get { signature, timestamp, apiKey, cloudName, folder }
+   *  2. POST file directly to https://api.cloudinary.com/v1_1/<cloudName>/image/upload
+   *  3. Use the returned secure_url in PATCH /api/dashboard/profile
+   */
+  async getCloudinaryCredentials(): Promise<IResponse<any>> {
+    try {
+      const credentials = await generateCloudinaryCredentials();
+      return successResponse(credentials, 'Cloudinary credentials generated');
+    } catch (error: any) {
+      this.logger.debug(error);
+      return errorResponse(error, 'Failed to generate Cloudinary credentials');
     }
   }
 }

@@ -9,11 +9,15 @@ import {
   REPOSITORY_KEYS,
   UserStatus,
   OtpPurpose,
+  AuditAction,
+  NotificationType,
 } from "../../../commons/constants";
 import { IResponse } from "../../../commons/interfaces";
 import { successResponse, errorResponse } from "../../../commons/utils/helper";
 import { Utils } from "../../../commons/utils";
 import { EmailService } from "../../notification/services/email.service";
+import { UserNotificationService } from "../../notification/services/user-notification.service";
+import { AuditLogService } from "../../activity/services/audit-log.service";
 import { UserRepository } from "../repositories/user.repository";
 import { ReferralProgressRepository } from "../../referral/repositories/referral-progress.repository";
 import { SignupDto } from "../../auth/dtos/signup.dto";
@@ -56,6 +60,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
     private readonly emailService: EmailService,
+    private readonly notificationService: UserNotificationService,
+    private readonly auditLogService: AuditLogService,
     @Inject(REPOSITORY_KEYS.USER_REPOSITORY)
     private readonly userRepository: UserRepository,
     @Inject(REPOSITORY_KEYS.REFERRAL_PROGRESS_REPOSITORY)
@@ -145,6 +151,10 @@ export class AuthService {
           this.logger.error(`Failed to queue registration OTP: ${err.message}`),
         );
 
+      // Audit + in-app notification (fire-and-forget)
+      this.auditLogService.log(user.id, AuditAction.SIGNUP, `New account registered: ${user.email}`).catch(() => {});
+      this.notificationService.create(user.id, NotificationType.ACCOUNT, 'Welcome to AURA Wealth!', 'Your account has been created. Please verify your email to get started.').catch(() => {});
+
       return successResponse(
         {
           token,
@@ -195,6 +205,8 @@ export class AuthService {
       }
 
       const token = this.jwtService.sign({ id: user.id, email: user.email });
+
+      this.auditLogService.log(user.id, AuditAction.SIGNIN, `User signed in: ${user.email}`).catch(() => {});
 
       return successResponse(
         {
@@ -303,6 +315,9 @@ export class AuthService {
         { passwordHash, otpCode: null, otpExpiry: null, otpPurpose: null },
       );
 
+      this.auditLogService.log(user.id, AuditAction.PASSWORD_RESET, `Password reset via OTP: ${user.email}`).catch(() => {});
+      this.notificationService.create(user.id, NotificationType.SECURITY, 'Password Reset', 'Your password has been reset successfully. If you did not do this, contact support immediately.').catch(() => {});
+
       return successResponse(
         null,
         "Password reset successfully. You can now sign in with your new password.",
@@ -352,6 +367,9 @@ export class AuthService {
           otpPurpose: null,
         },
       );
+
+      this.auditLogService.log(user.id, AuditAction.EMAIL_VERIFIED, `Email verified: ${user.email}`).catch(() => {});
+      this.notificationService.create(user.id, NotificationType.ACCOUNT, 'Email Verified', 'Your email address has been verified. Your account is fully active.').catch(() => {});
 
       return successResponse(
         null,
@@ -485,6 +503,9 @@ export class AuthService {
         { passwordHash, otpCode: null, otpExpiry: null, otpPurpose: null },
       );
 
+      this.auditLogService.log(userId, AuditAction.PASSWORD_CHANGED, 'Password changed by authenticated user').catch(() => {});
+      this.notificationService.create(userId, NotificationType.SECURITY, 'Password Changed', 'Your account password has been changed. If you did not do this, contact support immediately.').catch(() => {});
+
       return successResponse(null, "Password changed successfully.");
     } catch (error: any) {
       this.logger.error(
@@ -553,6 +574,9 @@ export class AuthService {
         { id: userId },
         { is2FAEnabled: true },
       );
+
+      this.auditLogService.log(userId, AuditAction.TWO_FA_ENABLED, 'Two-factor authentication enabled').catch(() => {});
+      this.notificationService.create(userId, NotificationType.SECURITY, '2FA Enabled', 'Two-factor authentication has been enabled on your account.').catch(() => {});
 
       return successResponse(
         { is2FAEnabled: true },
