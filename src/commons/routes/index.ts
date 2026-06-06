@@ -29,6 +29,7 @@ export const route = {
     POSTsubmit:  { name: 'POSTsubmit',  path: 'api/kyc/submit',  method: RequestMethod.POST },
   },
   dashboard: {
+    GETme:              { name: 'GETme',              path: 'api/user/me',                   method: RequestMethod.GET },
     GETopoverview:      { name: 'GETopoverview',      path: 'api/dashboard/overview',        method: RequestMethod.GET },
     PUTsettingsUpdate:  { name: 'PUTsettingsUpdate',  path: 'api/dashboard/settings/update', method: RequestMethod.PUT },
   },
@@ -63,6 +64,7 @@ export function getPrivateRoutes(): RouteType[] {
     // Change-password flows are authenticated by definition
     route.auth.POSTchangePasswordRequest,
     route.auth.POSTchangePasswordConfirm,
+    route.dashboard.GETme,
     ...Object.values(route.kyc),
     ...Object.values(route.dashboard),
     ...Object.values(route.finance),

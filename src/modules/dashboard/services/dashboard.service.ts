@@ -1,9 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { REPOSITORY_KEYS } from '../../../commons/constants';
+import { REPOSITORY_KEYS, KycStatus } from '../../../commons/constants';
 import { IResponse } from '../../../commons/interfaces';
 import { successResponse, errorResponse } from '../../../commons/utils/helper';
 import { Utils } from '../../../commons/utils';
 import { UserRepository } from '../../user/repositories/user.repository';
+import { KycRepository } from '../../kyc/repositories/kyc.repository';
 import { DepositRepository } from '../../finance/repositories/deposit.repository';
 import { InvestmentRepository } from '../../investment/repositories/investment.repository';
 import { WithdrawalRepository } from '../../finance/repositories/withdrawal.repository';
@@ -16,6 +17,8 @@ export class DashboardService {
   constructor(
     @Inject(REPOSITORY_KEYS.USER_REPOSITORY)
     private readonly userRepository: UserRepository,
+    @Inject(REPOSITORY_KEYS.KYC_REPOSITORY)
+    private readonly kycRepository: KycRepository,
     @Inject(REPOSITORY_KEYS.DEPOSIT_REPOSITORY)
     private readonly depositRepository: DepositRepository,
     @Inject(REPOSITORY_KEYS.INVESTMENT_REPOSITORY)
@@ -23,6 +26,42 @@ export class DashboardService {
     @Inject(REPOSITORY_KEYS.WITHDRAWAL_REPOSITORY)
     private readonly withdrawalRepository: WithdrawalRepository,
   ) {}
+
+  /**
+   * Returns the authenticated user's full profile plus their current KYC status.
+   * Used by the frontend to gate KYC-restricted pages and personalise the UI.
+   * Sensitive fields (passwordHash, otpCode, otpExpiry, otpPurpose) are omitted.
+   */
+  async getUserProfile(userId: string): Promise<IResponse<any>> {
+    try {
+      const user = await this.userRepository.fetchByField({ id: userId });
+      if (!user) return errorResponse(null, 'User not found');
+
+      const kyc = await this.kycRepository.fetchByField({ userId });
+      const kycStatus: KycStatus = kyc ? kyc.status : KycStatus.UNVERIFIED;
+
+      return successResponse(
+        {
+          id:               user.id,
+          email:            user.email,
+          username:         user.username,
+          firstName:        user.firstName,
+          lastName:         user.lastName,
+          profilePicture:   user.profilePicture,
+          referralCode:     user.referralCode,
+          isEmailVerified:  user.isEmailVerified,
+          is2FAEnabled:     user.is2FAEnabled,
+          status:           user.status,
+          kycStatus,
+          createdAt:        user.createdAt,
+        },
+        'User profile fetched',
+      );
+    } catch (error: any) {
+      this.logger.debug(error);
+      return errorResponse(error, error.message || 'Failed to fetch user profile');
+    }
+  }
 
   async getOverview(userId: string): Promise<IResponse<any>> {
     try {

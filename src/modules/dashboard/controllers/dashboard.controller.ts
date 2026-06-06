@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { DashboardService } from '../services/dashboard.service';
 import { UpdateSettingsDto } from '../dtos/update-settings.dto';
@@ -10,6 +10,12 @@ import { route } from '../../../commons/routes';
 @Controller()
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
+
+  @Get(route.dashboard.GETme.path)
+  @HttpCode(HttpStatus.OK)
+  async getMe(@GetUser() user: any) {
+    return this.dashboardService.getUserProfile(user.id);
+  }
 
   @Get(route.dashboard.GETopoverview.path)
   async getOverview(@GetUser() user: any) {

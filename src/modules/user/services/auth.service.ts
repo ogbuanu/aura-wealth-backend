@@ -109,6 +109,8 @@ export class AuthService {
       // 7. Persist user
       const user = await this.userRepository.createUser({
         email: dto.email,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
         passwordHash,
         username,
         referralCode,
@@ -132,7 +134,7 @@ export class AuthService {
 
       // 9. Queue welcome OTP email (non-blocking — do not await)
       this.emailService
-        .queueRegistrationOtp(user.email, otp, user.username)
+        .queueRegistrationOtp(user.email, otp, user.firstName || user.username)
         .catch((err) => this.logger.error(`Failed to queue registration OTP: ${err.message}`));
 
       return successResponse(
@@ -141,6 +143,8 @@ export class AuthService {
           userId: user.id,
           email: user.email,
           username: user.username,
+          firstName: user.firstName,
+          lastName: user.lastName,
           referralCode: user.referralCode,
         },
         'Account created successfully. A verification code has been sent to your email.',
@@ -184,9 +188,10 @@ export class AuthService {
           userId: user.id,
           email: user.email,
           username: user.username,
-          is2FAEnabled: user.is2FAEnabled,
           firstName: user.firstName,
           lastName: user.lastName,
+          isEmailVerified: user.isEmailVerified,
+          is2FAEnabled: user.is2FAEnabled,
         },
         'Signed in successfully',
       );
