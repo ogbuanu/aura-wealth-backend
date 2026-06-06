@@ -21,6 +21,7 @@ import { SigninDto } from '../../auth/dtos/signin.dto';
 import { Verify2faDto } from '../../auth/dtos/verify-2fa.dto';
 import { ForgotPasswordDto } from '../../auth/dtos/forgot-password.dto';
 import { ResetPasswordDto } from '../../auth/dtos/reset-password.dto';
+import { VerifyEmailDto } from '../../auth/dtos/verify-email.dto';
 import { ChangePasswordConfirmDto } from '../../auth/dtos/change-password-confirm.dto';
 
 /** TTL for every OTP: 10 minutes in milliseconds. */
@@ -271,6 +272,45 @@ export class AuthService {
     } catch (error: any) {
       this.logger.error(`resetPassword error: ${error.message}`, error.stack);
       return errorResponse(error, error.message || 'Password reset failed');
+    }
+  }
+
+  // ── Email verification (unauthenticated OTP verify) ─────────────────────────
+
+  /**
+   * Verifies the post-registration email OTP and marks the account as verified.
+   *
+   * Validation sequence:
+   *  1. Look up user by email.
+   *  2. Check the stored OTP matches and the purpose is EMAIL_VERIFICATION.
+   *  3. Check the OTP has not expired.
+   *  4. Set isEmailVerified = true and clear the OTP fields.
+   */
+  async verifyEmail(dto: VerifyEmailDto): Promise<IResponse<any>> {
+    try {
+      const user = await this.userRepository.fetchByField({ email: dto.email });
+
+      if (
+        !user ||
+        user.otpCode !== dto.otp ||
+        user.otpPurpose !== OtpPurpose.EMAIL_VERIFICATION
+      ) {
+        return errorResponse(null, 'Invalid or expired verification code');
+      }
+
+      if (!user.otpExpiry || new Date() > user.otpExpiry) {
+        return errorResponse(null, 'Verification code has expired. Please request a new one.');
+      }
+
+      await this.userRepository.updateByField(
+        { id: user.id },
+        { isEmailVerified: true, otpCode: null, otpExpiry: null, otpPurpose: null },
+      );
+
+      return successResponse(null, 'Email verified successfully. You can now access your account.');
+    } catch (error: any) {
+      this.logger.error(`verifyEmail error: ${error.message}`, error.stack);
+      return errorResponse(error, error.message || 'Email verification failed');
     }
   }
 

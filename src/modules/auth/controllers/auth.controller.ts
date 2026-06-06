@@ -4,6 +4,7 @@ import { AuthService } from '../../user/services/auth.service';
 import { SignupDto } from '../dtos/signup.dto';
 import { SigninDto } from '../dtos/signin.dto';
 import { Verify2faDto } from '../dtos/verify-2fa.dto';
+import { VerifyEmailDto } from '../dtos/verify-email.dto';
 import { ForgotPasswordDto } from '../dtos/forgot-password.dto';
 import { ResetPasswordDto } from '../dtos/reset-password.dto';
 import { ChangePasswordConfirmDto } from '../dtos/change-password-confirm.dto';

@@ -56,6 +56,10 @@ export class User {
   @Column({ type: 'uuid', nullable: true })
   referredById: string;
 
+  /** Set to true once the user submits the post-registration email OTP. */
+  @Column({ type: 'boolean', default: false })
+  isEmailVerified: boolean;
+
   @Column({ type: 'boolean', default: false })
   is2FAEnabled: boolean;
 
