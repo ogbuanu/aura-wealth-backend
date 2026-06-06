@@ -71,6 +71,17 @@ export class AuthController {
   }
 
   /**
+   * Verifies the post-registration email OTP and marks the account verified.
+   * Body: { email, otp }
+   */
+  @Post(route.auth.POSTverifyEmail.path)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify email address using the OTP sent after registration' })
+  async verifyEmail(@Body() body: VerifyEmailDto) {
+    return this.authService.verifyEmail(body);
+  }
+
+  /**
    * Verifies the forgot-password OTP and sets a new password.
    * Body: { email, otp, newPassword }
    */
