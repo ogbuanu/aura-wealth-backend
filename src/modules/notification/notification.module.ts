@@ -2,8 +2,7 @@ import { join } from 'path';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { MailerModule } from '@nestjs-modules/mailer';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { HandlebarsAdapter } = require('@nestjs-modules/mailer/dist/adapters/handlebars.adapter');
+import { HandlebarsAdapter } from '@nestjs-modules/mailer/dist/adapters/handlebars.adapter';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { EMAIL_QUEUE } from '../../commons/constants';
 import { EmailService } from './services/email.service';
