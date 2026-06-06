@@ -21,6 +21,7 @@ export const route = {
     POSTforgotPassword:           { name: 'POSTforgotPassword',           path: 'api/auth/forgot-password',               method: RequestMethod.POST },
     POSTresetPassword:            { name: 'POSTresetPassword',            path: 'api/auth/reset-password',                method: RequestMethod.POST },
     POSTverifyEmail:              { name: 'POSTverifyEmail',              path: 'api/auth/verify-email',                  method: RequestMethod.POST },
+    POSTresendVerification:       { name: 'POSTresendVerification',       path: 'api/auth/resend-verification',            method: RequestMethod.POST },
     POSTchangePasswordRequest:    { name: 'POSTchangePasswordRequest',    path: 'api/auth/change-password/request',       method: RequestMethod.POST },
     POSTchangePasswordConfirm:    { name: 'POSTchangePasswordConfirm',    path: 'api/auth/change-password/confirm',       method: RequestMethod.POST },
   },

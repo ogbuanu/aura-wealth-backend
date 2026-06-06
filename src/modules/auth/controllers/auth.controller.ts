@@ -5,6 +5,7 @@ import { SignupDto } from '../dtos/signup.dto';
 import { SigninDto } from '../dtos/signin.dto';
 import { Verify2faDto } from '../dtos/verify-2fa.dto';
 import { VerifyEmailDto } from '../dtos/verify-email.dto';
+import { ResendVerificationDto } from '../dtos/resend-verification.dto';
 import { ForgotPasswordDto } from '../dtos/forgot-password.dto';
 import { ResetPasswordDto } from '../dtos/reset-password.dto';
 import { ChangePasswordConfirmDto } from '../dtos/change-password-confirm.dto';
@@ -17,6 +18,8 @@ import { route } from '../../../commons/routes';
  * Public routes (no JWT required):
  *   POST /api/auth/signup
  *   POST /api/auth/signin
+ *   POST /api/auth/verify-email
+ *   POST /api/auth/resend-verification
  *   POST /api/auth/forgot-password
  *   POST /api/auth/reset-password
  *
@@ -33,12 +36,6 @@ export class AuthController {
 
   // ── Public endpoints ────────────────────────────────────────────────────────
 
-  /**
-   * Registers a new account.
-   * Body: { email, password, referralCode? }
-   * Returns a JWT so the client is immediately authenticated.
-   * A 6-digit verification OTP is also queued to the supplied email.
-   */
   @Post(route.auth.POSTsignup.path)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register a new account' })
@@ -46,28 +43,11 @@ export class AuthController {
     return this.authService.signup(body);
   }
 
-  /**
-   * Authenticates with email + password and returns a JWT.
-   * Body: { email, password }
-   */
   @Post(route.auth.POSTsignin.path)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign in with email and password' })
   async signin(@Body() body: SigninDto) {
     return this.authService.signin(body);
-  }
-
-  /**
-   * Sends a 6-digit OTP to the email if it is registered.
-   * Always returns 200 regardless of whether the email exists
-   * to prevent user-enumeration attacks.
-   * Body: { email }
-   */
-  @Post(route.auth.POSTforgotPassword.path)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Request a password-reset OTP via email' })
-  async forgotPassword(@Body() body: ForgotPasswordDto) {
-    return this.authService.forgotPassword(body);
   }
 
   /**
@@ -82,9 +62,24 @@ export class AuthController {
   }
 
   /**
-   * Verifies the forgot-password OTP and sets a new password.
-   * Body: { email, otp, newPassword }
+   * Re-sends a fresh email-verification OTP.
+   * Always returns 200 to prevent user-enumeration.
+   * Body: { email }
    */
+  @Post(route.auth.POSTresendVerification.path)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Resend the email-verification OTP' })
+  async resendVerification(@Body() body: ResendVerificationDto) {
+    return this.authService.resendVerification(body.email);
+  }
+
+  @Post(route.auth.POSTforgotPassword.path)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Request a password-reset OTP via email' })
+  async forgotPassword(@Body() body: ForgotPasswordDto) {
+    return this.authService.forgotPassword(body);
+  }
+
   @Post(route.auth.POSTresetPassword.path)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password using the OTP received by email' })
@@ -94,10 +89,6 @@ export class AuthController {
 
   // ── Authenticated endpoints (JWT required) ──────────────────────────────────
 
-  /**
-   * Generates a TOTP secret and returns the otpauthUrl for QR rendering.
-   * Requires a valid JWT. The secret is saved immediately on the user record.
-   */
   @Post(route.auth.POST2faGenerate.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -106,11 +97,6 @@ export class AuthController {
     return this.authService.generate2fa(user.id);
   }
 
-  /**
-   * Verifies a 6-digit TOTP code and enables 2FA on the account.
-   * Requires a valid JWT.
-   * Body: { code }
-   */
   @Post(route.auth.POST2faVerify.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -119,10 +105,6 @@ export class AuthController {
     return this.authService.verify2fa(user.id, body);
   }
 
-  /**
-   * Sends a 6-digit OTP to the authenticated user's email to initiate a
-   * password change. No request body required — email is derived from JWT.
-   */
   @Post(route.auth.POSTchangePasswordRequest.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -131,11 +113,6 @@ export class AuthController {
     return this.authService.changePasswordRequest(user.id);
   }
 
-  /**
-   * Verifies the change-password OTP and sets the new password.
-   * Requires a valid JWT.
-   * Body: { otp, newPassword }
-   */
   @Post(route.auth.POSTchangePasswordConfirm.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()

@@ -1,28 +1,28 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { JwtService } from "@nestjs/jwt";
+import * as bcrypt from "bcrypt";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { authenticator } = require('otplib');
+const { authenticator } = require("otplib");
 
 import {
   REPOSITORY_KEYS,
   UserStatus,
   OtpPurpose,
-} from '../../../commons/constants';
-import { IResponse } from '../../../commons/interfaces';
-import { successResponse, errorResponse } from '../../../commons/utils/helper';
-import { Utils } from '../../../commons/utils';
-import { EmailService } from '../../notification/services/email.service';
-import { UserRepository } from '../repositories/user.repository';
-import { ReferralProgressRepository } from '../../referral/repositories/referral-progress.repository';
-import { SignupDto } from '../../auth/dtos/signup.dto';
-import { SigninDto } from '../../auth/dtos/signin.dto';
-import { Verify2faDto } from '../../auth/dtos/verify-2fa.dto';
-import { ForgotPasswordDto } from '../../auth/dtos/forgot-password.dto';
-import { ResetPasswordDto } from '../../auth/dtos/reset-password.dto';
-import { VerifyEmailDto } from '../../auth/dtos/verify-email.dto';
-import { ChangePasswordConfirmDto } from '../../auth/dtos/change-password-confirm.dto';
+} from "../../../commons/constants";
+import { IResponse } from "../../../commons/interfaces";
+import { successResponse, errorResponse } from "../../../commons/utils/helper";
+import { Utils } from "../../../commons/utils";
+import { EmailService } from "../../notification/services/email.service";
+import { UserRepository } from "../repositories/user.repository";
+import { ReferralProgressRepository } from "../../referral/repositories/referral-progress.repository";
+import { SignupDto } from "../../auth/dtos/signup.dto";
+import { SigninDto } from "../../auth/dtos/signin.dto";
+import { Verify2faDto } from "../../auth/dtos/verify-2fa.dto";
+import { ForgotPasswordDto } from "../../auth/dtos/forgot-password.dto";
+import { ResetPasswordDto } from "../../auth/dtos/reset-password.dto";
+import { VerifyEmailDto } from "../../auth/dtos/verify-email.dto";
+import { ChangePasswordConfirmDto } from "../../auth/dtos/change-password-confirm.dto";
 
 /** TTL for every OTP: 10 minutes in milliseconds. */
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -80,18 +80,24 @@ export class AuthService {
   async signup(dto: SignupDto): Promise<IResponse<any>> {
     try {
       // 1. Duplicate email check
-      const existing = await this.userRepository.fetchByField({ email: dto.email });
+      const existing = await this.userRepository.fetchByField({
+        email: dto.email,
+      });
       if (existing) {
-        return errorResponse(null, 'Email already registered');
+        return errorResponse(null, "Email already registered");
       }
 
       // 2. Resolve optional referral code
       let referredById: string | null = null;
       if (dto.referralCode) {
-        const referrer = await this.userRepository.fetchByField({ referralCode: dto.referralCode });
+        const referrer = await this.userRepository.fetchByField({
+          referralCode: dto.referralCode,
+        });
         if (referrer) {
           referredById = referrer.id;
-          await this.referralProgressRepository.incrementTotalInvited(referrer.id);
+          await this.referralProgressRepository.incrementTotalInvited(
+            referrer.id,
+          );
         }
       }
 
@@ -135,7 +141,9 @@ export class AuthService {
       // 9. Queue welcome OTP email (non-blocking — do not await)
       this.emailService
         .queueRegistrationOtp(user.email, otp, user.firstName || user.username)
-        .catch((err) => this.logger.error(`Failed to queue registration OTP: ${err.message}`));
+        .catch((err) =>
+          this.logger.error(`Failed to queue registration OTP: ${err.message}`),
+        );
 
       return successResponse(
         {
@@ -147,11 +155,11 @@ export class AuthService {
           lastName: user.lastName,
           referralCode: user.referralCode,
         },
-        'Account created successfully. A verification code has been sent to your email.',
+        "Account created successfully. A verification code has been sent to your email.",
       );
     } catch (error: any) {
       this.logger.error(`signup error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Signup failed');
+      return errorResponse(error, error.message || "Signup failed");
     }
   }
 
@@ -168,16 +176,22 @@ export class AuthService {
       const user = await this.userRepository.fetchByField({ email: dto.email });
       if (!user) {
         // Deliberately vague to prevent user-enumeration attacks
-        return errorResponse(null, 'Invalid credentials');
+        return errorResponse(null, "Invalid credentials");
       }
 
       if (user.status === UserStatus.FROZEN) {
-        return errorResponse(null, 'Account is frozen. Please contact support.');
+        return errorResponse(
+          null,
+          "Account is frozen. Please contact support.",
+        );
       }
 
-      const passwordMatch = await bcrypt.compare(dto.password, user.passwordHash);
+      const passwordMatch = await bcrypt.compare(
+        dto.password,
+        user.passwordHash,
+      );
       if (!passwordMatch) {
-        return errorResponse(null, 'Invalid credentials');
+        return errorResponse(null, "Invalid credentials");
       }
 
       const token = this.jwtService.sign({ id: user.id, email: user.email });
@@ -193,11 +207,11 @@ export class AuthService {
           isEmailVerified: user.isEmailVerified,
           is2FAEnabled: user.is2FAEnabled,
         },
-        'Signed in successfully',
+        "Signed in successfully",
       );
     } catch (error: any) {
       this.logger.error(`signin error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Signin failed');
+      return errorResponse(error, error.message || "Signin failed");
     }
   }
 
@@ -216,7 +230,10 @@ export class AuthService {
 
       if (!user) {
         // Deliberately vague
-        return successResponse(null, 'If that email is registered, a reset code has been sent.');
+        return successResponse(
+          null,
+          "If that email is registered, a reset code has been sent.",
+        );
       }
 
       const otp = Utils.generateOtp();
@@ -229,12 +246,22 @@ export class AuthService {
 
       this.emailService
         .queueForgotPasswordOtp(user.email, otp, user.firstName)
-        .catch((err) => this.logger.error(`Failed to queue forgot-password OTP: ${err.message}`));
+        .catch((err) =>
+          this.logger.error(
+            `Failed to queue forgot-password OTP: ${err.message}`,
+          ),
+        );
 
-      return successResponse(null, 'If that email is registered, a reset code has been sent.');
+      return successResponse(
+        null,
+        "If that email is registered, a reset code has been sent.",
+      );
     } catch (error: any) {
       this.logger.error(`forgotPassword error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Forgot password request failed');
+      return errorResponse(
+        error,
+        error.message || "Forgot password request failed",
+      );
     }
   }
 
@@ -259,11 +286,14 @@ export class AuthService {
         user.otpCode !== dto.otp ||
         user.otpPurpose !== OtpPurpose.FORGOT_PASSWORD
       ) {
-        return errorResponse(null, 'Invalid or expired reset code');
+        return errorResponse(null, "Invalid or expired reset code");
       }
 
       if (!user.otpExpiry || new Date() > user.otpExpiry) {
-        return errorResponse(null, 'Reset code has expired. Please request a new one.');
+        return errorResponse(
+          null,
+          "Reset code has expired. Please request a new one.",
+        );
       }
 
       const passwordHash = await bcrypt.hash(dto.newPassword, 12);
@@ -273,10 +303,13 @@ export class AuthService {
         { passwordHash, otpCode: null, otpExpiry: null, otpPurpose: null },
       );
 
-      return successResponse(null, 'Password reset successfully. You can now sign in with your new password.');
+      return successResponse(
+        null,
+        "Password reset successfully. You can now sign in with your new password.",
+      );
     } catch (error: any) {
       this.logger.error(`resetPassword error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Password reset failed');
+      return errorResponse(error, error.message || "Password reset failed");
     }
   }
 
@@ -294,28 +327,79 @@ export class AuthService {
   async verifyEmail(dto: VerifyEmailDto): Promise<IResponse<any>> {
     try {
       const user = await this.userRepository.fetchByField({ email: dto.email });
-
+      console.log({ user, dto });
       if (
         !user ||
         user.otpCode !== dto.otp ||
         user.otpPurpose !== OtpPurpose.EMAIL_VERIFICATION
       ) {
-        return errorResponse(null, 'Invalid or expired verification code');
+        return errorResponse(null, "Invalid or expired verification code");
       }
 
       if (!user.otpExpiry || new Date() > user.otpExpiry) {
-        return errorResponse(null, 'Verification code has expired. Please request a new one.');
+        return errorResponse(
+          null,
+          "Verification code has expired. Please request a new one.",
+        );
       }
 
       await this.userRepository.updateByField(
         { id: user.id },
-        { isEmailVerified: true, otpCode: null, otpExpiry: null, otpPurpose: null },
+        {
+          isEmailVerified: true,
+          otpCode: null,
+          otpExpiry: null,
+          otpPurpose: null,
+        },
       );
 
-      return successResponse(null, 'Email verified successfully. You can now access your account.');
+      return successResponse(
+        null,
+        "Email verified successfully. You can now access your account.",
+      );
     } catch (error: any) {
       this.logger.error(`verifyEmail error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Email verification failed');
+      return errorResponse(error, error.message || "Email verification failed");
+    }
+  }
+
+  // ── Resend email verification OTP (unauthenticated) ─────────────────────────
+
+  /**
+   * Generates a fresh email-verification OTP and queues a delivery email.
+   *
+   * Always returns 200 regardless of whether the email exists to prevent
+   * user-enumeration. Overwrites any existing OTP with a new one and resets
+   * the 10-minute TTL.
+   *
+   * Guards: only resends if the account is not already verified — silently
+   * succeeds (no error exposed to caller) if isEmailVerified is already true.
+   */
+  async resendVerification(email: string): Promise<IResponse<any>> {
+    try {
+      const user = await this.userRepository.fetchByField({ email });
+
+      if (!user || user.isEmailVerified) {
+        // Deliberately vague — don't reveal account existence or state
+        return successResponse(null, 'If that email is registered and unverified, a new code has been sent.');
+      }
+
+      const otp = Utils.generateOtp();
+      const otpExpiry = new Date(Date.now() + OTP_TTL_MS);
+
+      await this.userRepository.updateByField(
+        { id: user.id },
+        { otpCode: otp, otpExpiry, otpPurpose: OtpPurpose.EMAIL_VERIFICATION },
+      );
+
+      this.emailService
+        .queueRegistrationOtp(user.email, otp, user.firstName || user.username)
+        .catch((err) => this.logger.error(`Failed to queue resend OTP: ${err.message}`));
+
+      return successResponse(null, 'If that email is registered and unverified, a new code has been sent.');
+    } catch (error: any) {
+      this.logger.error(`resendVerification error: ${error.message}`, error.stack);
+      return errorResponse(error, error.message || 'Failed to resend verification code');
     }
   }
 
@@ -329,7 +413,7 @@ export class AuthService {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
       if (!user) {
-        return errorResponse(null, 'User not found');
+        return errorResponse(null, "User not found");
       }
 
       const otp = Utils.generateOtp();
@@ -342,12 +426,25 @@ export class AuthService {
 
       this.emailService
         .queueChangePasswordOtp(user.email, otp, user.firstName)
-        .catch((err) => this.logger.error(`Failed to queue change-password OTP: ${err.message}`));
+        .catch((err) =>
+          this.logger.error(
+            `Failed to queue change-password OTP: ${err.message}`,
+          ),
+        );
 
-      return successResponse(null, 'A verification code has been sent to your email address.');
+      return successResponse(
+        null,
+        "A verification code has been sent to your email address.",
+      );
     } catch (error: any) {
-      this.logger.error(`changePasswordRequest error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Could not initiate password change');
+      this.logger.error(
+        `changePasswordRequest error: ${error.message}`,
+        error.stack,
+      );
+      return errorResponse(
+        error,
+        error.message || "Could not initiate password change",
+      );
     }
   }
 
@@ -359,7 +456,10 @@ export class AuthService {
    * Validation sequence mirrors resetPassword but checks for
    * OtpPurpose.CHANGE_PASSWORD to prevent cross-flow OTP replay.
    */
-  async changePasswordConfirm(userId: string, dto: ChangePasswordConfirmDto): Promise<IResponse<any>> {
+  async changePasswordConfirm(
+    userId: string,
+    dto: ChangePasswordConfirmDto,
+  ): Promise<IResponse<any>> {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
 
@@ -368,11 +468,14 @@ export class AuthService {
         user.otpCode !== dto.otp ||
         user.otpPurpose !== OtpPurpose.CHANGE_PASSWORD
       ) {
-        return errorResponse(null, 'Invalid or expired verification code');
+        return errorResponse(null, "Invalid or expired verification code");
       }
 
       if (!user.otpExpiry || new Date() > user.otpExpiry) {
-        return errorResponse(null, 'Verification code has expired. Please request a new one.');
+        return errorResponse(
+          null,
+          "Verification code has expired. Please request a new one.",
+        );
       }
 
       const passwordHash = await bcrypt.hash(dto.newPassword, 12);
@@ -382,10 +485,13 @@ export class AuthService {
         { passwordHash, otpCode: null, otpExpiry: null, otpPurpose: null },
       );
 
-      return successResponse(null, 'Password changed successfully.');
+      return successResponse(null, "Password changed successfully.");
     } catch (error: any) {
-      this.logger.error(`changePasswordConfirm error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || 'Password change failed');
+      this.logger.error(
+        `changePasswordConfirm error: ${error.message}`,
+        error.stack,
+      );
+      return errorResponse(error, error.message || "Password change failed");
     }
   }
 
@@ -400,21 +506,24 @@ export class AuthService {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
       if (!user) {
-        return errorResponse(null, 'User not found');
+        return errorResponse(null, "User not found");
       }
 
       const secret = authenticator.generateSecret();
-      const otpauthUrl = authenticator.keyuri(user.email, 'AuraWealth', secret);
+      const otpauthUrl = authenticator.keyuri(user.email, "AuraWealth", secret);
 
-      await this.userRepository.updateByField({ id: userId }, { twoFactorSecret: secret });
+      await this.userRepository.updateByField(
+        { id: userId },
+        { twoFactorSecret: secret },
+      );
 
       return successResponse(
         { secret, otpauthUrl },
-        '2FA secret generated. Render otpauthUrl as a QR code for the user to scan.',
+        "2FA secret generated. Render otpauthUrl as a QR code for the user to scan.",
       );
     } catch (error: any) {
       this.logger.error(`generate2fa error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || '2FA generation failed');
+      return errorResponse(error, error.message || "2FA generation failed");
     }
   }
 
@@ -426,20 +535,32 @@ export class AuthService {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
       if (!user || !user.twoFactorSecret) {
-        return errorResponse(null, 'No 2FA secret found. Call generate-2fa first.');
+        return errorResponse(
+          null,
+          "No 2FA secret found. Call generate-2fa first.",
+        );
       }
 
-      const isValid = authenticator.verify({ token: dto.code, secret: user.twoFactorSecret });
+      const isValid = authenticator.verify({
+        token: dto.code,
+        secret: user.twoFactorSecret,
+      });
       if (!isValid) {
-        return errorResponse(null, 'Invalid 2FA code. Please try again.');
+        return errorResponse(null, "Invalid 2FA code. Please try again.");
       }
 
-      await this.userRepository.updateByField({ id: userId }, { is2FAEnabled: true });
+      await this.userRepository.updateByField(
+        { id: userId },
+        { is2FAEnabled: true },
+      );
 
-      return successResponse({ is2FAEnabled: true }, '2FA enabled successfully');
+      return successResponse(
+        { is2FAEnabled: true },
+        "2FA enabled successfully",
+      );
     } catch (error: any) {
       this.logger.error(`verify2fa error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || '2FA verification failed');
+      return errorResponse(error, error.message || "2FA verification failed");
     }
   }
 }
