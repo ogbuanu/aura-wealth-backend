@@ -1,9 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcrypt";
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { authenticator } = require("otplib");
 
 import {
   REPOSITORY_KEYS,
@@ -23,6 +20,7 @@ import { ReferralProgressRepository } from "../../referral/repositories/referral
 import { SignupDto } from "../../auth/dtos/signup.dto";
 import { SigninDto } from "../../auth/dtos/signin.dto";
 import { Verify2faDto } from "../../auth/dtos/verify-2fa.dto";
+import { Signin2faDto } from "../../auth/dtos/signin-2fa.dto";
 import { ForgotPasswordDto } from "../../auth/dtos/forgot-password.dto";
 import { ResetPasswordDto } from "../../auth/dtos/reset-password.dto";
 import { VerifyEmailDto } from "../../auth/dtos/verify-email.dto";
@@ -57,7 +55,6 @@ export class AuthService {
   private readonly logger = new Logger(AuthService.name);
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
     private readonly emailService: EmailService,
     private readonly notificationService: UserNotificationService,
@@ -204,6 +201,41 @@ export class AuthService {
         return errorResponse(null, "Invalid credentials");
       }
 
+      // ── 2FA challenge ───────────────────────────────────────────────────────
+      // When the account has 2FA enabled we do NOT issue a full session JWT.
+      // Instead we:
+      //   1. Generate a short-lived OTP and store it with purpose TWO_FA_SIGNIN.
+      //   2. Queue the OTP to the user's email.
+      //   3. Return a short-lived tempToken (5-min expiry) that the client
+      //      must include when calling POST /api/auth/2fa/signin-verify.
+      // This prevents issuing a session before the second factor is proven.
+      if (user.is2FAEnabled) {
+        const otp       = Utils.generateOtp();
+        const otpExpiry = new Date(Date.now() + OTP_TTL_MS);
+
+        await this.userRepository.updateByField(
+          { id: user.id },
+          { otpCode: otp, otpExpiry, otpPurpose: OtpPurpose.TWO_FA_SIGNIN },
+        );
+
+        // Fire-and-forget — a failed email should not block the response
+        this.emailService
+          .queueChangePasswordOtp(user.email, otp, user.firstName || user.username)
+          .catch((err) => this.logger.error(`Failed to queue 2FA signin OTP: ${err.message}`));
+
+        // Short-lived token used only to correlate the OTP with this signin attempt
+        const tempToken = this.jwtService.sign(
+          { id: user.id, email: user.email, purpose: OtpPurpose.TWO_FA_SIGNIN },
+          { expiresIn: '5m' },
+        );
+
+        return successResponse(
+          { requiresTwoFactor: true, tempToken },
+          'A verification code has been sent to your email address.',
+        );
+      }
+
+      // ── Normal signin (no 2FA) ───────────────────────────────────────────────
       const token = this.jwtService.sign({ id: user.id, email: user.email });
 
       this.auditLogService.log(user.id, AuditAction.SIGNIN, `User signed in: ${user.email}`).catch(() => {});
@@ -516,75 +548,208 @@ export class AuthService {
     }
   }
 
-  // ── Two-Factor Authentication ───────────────────────────────────────────────
+  // ── Two-Factor Authentication (email OTP) ──────────────────────────────────
+  //
+  // All 2FA flows use the same OTP columns on the User record that are shared
+  // across verify-email, forgot-password, and change-password.  The purpose
+  // field disambiguates each flow so an OTP from one flow cannot be replayed
+  // against another.
+  //
+  //  Setup flow (authenticated):
+  //    1. POST /api/auth/2fa/generate  → sends OTP to email (TWO_FA_SETUP)
+  //    2. POST /api/auth/2fa/verify    → verifies OTP, sets is2FAEnabled = true
+  //
+  //  Disable flow (authenticated):
+  //    POST /api/auth/2fa/disable → immediately sets is2FAEnabled = false
+  //
+  //  Signin flow when 2FA is enabled (public):
+  //    signin returns { requiresTwoFactor: true, tempToken }
+  //    POST /api/auth/2fa/signin-verify → verifies OTP, returns full JWT
 
   /**
-   * Generates a TOTP secret for the user and returns the otpauthUrl.
-   * The secret is saved immediately so verify2fa can reference it.
-   * The client should render otpauthUrl as a QR code (e.g., via qrcode.react).
+   * Sends a 6-digit OTP to the user's email to initiate 2FA setup.
+   * Requires a valid JWT (user must be authenticated).
+   *
+   * The OTP is stored with purpose TWO_FA_SETUP to prevent it being
+   * accepted by other OTP flows (e.g., forgot-password).
    */
   async generate2fa(userId: string): Promise<IResponse<any>> {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
-      if (!user) {
-        return errorResponse(null, "User not found");
+      if (!user) return errorResponse(null, 'User not found');
+
+      if (user.is2FAEnabled) {
+        return errorResponse(null, '2FA is already enabled on this account.');
       }
 
-      const secret = authenticator.generateSecret();
-      const otpauthUrl = authenticator.keyuri(user.email, "AuraWealth", secret);
+      const otp       = Utils.generateOtp();
+      const otpExpiry = new Date(Date.now() + OTP_TTL_MS);
 
       await this.userRepository.updateByField(
         { id: userId },
-        { twoFactorSecret: secret },
+        { otpCode: otp, otpExpiry, otpPurpose: OtpPurpose.TWO_FA_SETUP },
       );
 
+      // Reuse the change-password email template — same "here is your code" pattern
+      this.emailService
+        .queueChangePasswordOtp(user.email, otp, user.firstName || user.username)
+        .catch((err) => this.logger.error(`Failed to queue 2FA setup OTP: ${err.message}`));
+
       return successResponse(
-        { secret, otpauthUrl },
-        "2FA secret generated. Render otpauthUrl as a QR code for the user to scan.",
+        null,
+        'A 6-digit verification code has been sent to your email address.',
       );
     } catch (error: any) {
       this.logger.error(`generate2fa error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || "2FA generation failed");
+      return errorResponse(error, error.message || '2FA setup initiation failed');
     }
   }
 
   /**
-   * Verifies a 6-digit TOTP code against the stored secret and, on success,
-   * marks the account as 2FA-enabled.
+   * Verifies the TWO_FA_SETUP OTP and enables 2FA on the account.
+   * Requires a valid JWT.
+   *
+   * @param dto.code  The 6-digit OTP the user received by email.
    */
   async verify2fa(userId: string, dto: Verify2faDto): Promise<IResponse<any>> {
     try {
       const user = await this.userRepository.fetchByField({ id: userId });
-      if (!user || !user.twoFactorSecret) {
-        return errorResponse(
-          null,
-          "No 2FA secret found. Call generate-2fa first.",
-        );
+
+      // Validate: user exists, OTP matches, and purpose is correct
+      if (
+        !user ||
+        user.otpCode     !== dto.code ||
+        user.otpPurpose  !== OtpPurpose.TWO_FA_SETUP
+      ) {
+        return errorResponse(null, 'Invalid or expired verification code.');
       }
 
-      const isValid = authenticator.verify({
-        token: dto.code,
-        secret: user.twoFactorSecret,
-      });
-      if (!isValid) {
-        return errorResponse(null, "Invalid 2FA code. Please try again.");
+      if (!user.otpExpiry || new Date() > user.otpExpiry) {
+        return errorResponse(null, 'Verification code has expired. Please request a new one.');
       }
 
+      // Enable 2FA and clear the OTP so it cannot be replayed
       await this.userRepository.updateByField(
         { id: userId },
-        { is2FAEnabled: true },
+        { is2FAEnabled: true, otpCode: null, otpExpiry: null, otpPurpose: null },
       );
 
-      this.auditLogService.log(userId, AuditAction.TWO_FA_ENABLED, 'Two-factor authentication enabled').catch(() => {});
-      this.notificationService.create(userId, NotificationType.SECURITY, '2FA Enabled', 'Two-factor authentication has been enabled on your account.').catch(() => {});
+      this.auditLogService
+        .log(userId, AuditAction.TWO_FA_ENABLED, 'Two-factor authentication enabled')
+        .catch(() => {});
+      this.notificationService
+        .create(userId, NotificationType.SECURITY, '2FA Enabled', 'Two-factor authentication has been enabled on your account.')
+        .catch(() => {});
 
-      return successResponse(
-        { is2FAEnabled: true },
-        "2FA enabled successfully",
-      );
+      return successResponse({ is2FAEnabled: true }, '2FA enabled successfully.');
     } catch (error: any) {
       this.logger.error(`verify2fa error: ${error.message}`, error.stack);
-      return errorResponse(error, error.message || "2FA verification failed");
+      return errorResponse(error, error.message || '2FA verification failed');
+    }
+  }
+
+  /**
+   * Disables 2FA on the authenticated user's account.
+   * No OTP confirmation is required — the user is already authenticated via JWT.
+   */
+  async disable2fa(userId: string): Promise<IResponse<any>> {
+    try {
+      const user = await this.userRepository.fetchByField({ id: userId });
+      if (!user) return errorResponse(null, 'User not found');
+
+      if (!user.is2FAEnabled) {
+        return errorResponse(null, '2FA is not currently enabled on this account.');
+      }
+
+      await this.userRepository.updateByField({ id: userId }, { is2FAEnabled: false });
+
+      this.auditLogService
+        .log(userId, AuditAction.TWO_FA_ENABLED, 'Two-factor authentication disabled')
+        .catch(() => {});
+      this.notificationService
+        .create(userId, NotificationType.SECURITY, '2FA Disabled', 'Two-factor authentication has been disabled on your account.')
+        .catch(() => {});
+
+      return successResponse({ is2FAEnabled: false }, '2FA disabled successfully.');
+    } catch (error: any) {
+      this.logger.error(`disable2fa error: ${error.message}`, error.stack);
+      return errorResponse(error, error.message || '2FA disable failed');
+    }
+  }
+
+  /**
+   * Completes the 2FA signin challenge.
+   *
+   * The user calls this after /api/auth/signin returns { requiresTwoFactor: true }.
+   * On success, returns the same payload as a normal signin so the frontend
+   * can establish a session without a second password round-trip.
+   *
+   * Security notes:
+   *  - tempToken is a short-lived (5 min) JWT signed with the standard secret.
+   *  - OTP purpose must be TWO_FA_SIGNIN — prevents using a setup OTP to log in.
+   *  - OTP is cleared after use to prevent replay.
+   *
+   * @param dto.tempToken  The short-lived challenge token from /api/auth/signin.
+   * @param dto.otp        The 6-digit code the user received by email.
+   */
+  async signinVerify2fa(dto: Signin2faDto): Promise<IResponse<any>> {
+    try {
+      // Decode and validate the temp token
+      let payload: { id: string; purpose: string };
+      try {
+        payload = this.jwtService.verify(dto.tempToken);
+      } catch {
+        return errorResponse(null, 'Session expired. Please sign in again.');
+      }
+
+      if (payload.purpose !== OtpPurpose.TWO_FA_SIGNIN) {
+        return errorResponse(null, 'Invalid challenge token.');
+      }
+
+      const user = await this.userRepository.fetchByField({ id: payload.id });
+
+      // Validate OTP
+      if (
+        !user ||
+        user.otpCode    !== dto.otp ||
+        user.otpPurpose !== OtpPurpose.TWO_FA_SIGNIN
+      ) {
+        return errorResponse(null, 'Invalid or expired verification code.');
+      }
+
+      if (!user.otpExpiry || new Date() > user.otpExpiry) {
+        return errorResponse(null, 'Verification code has expired. Please sign in again.');
+      }
+
+      // Clear the OTP — it has been used and must not be replayable
+      await this.userRepository.updateByField(
+        { id: user.id },
+        { otpCode: null, otpExpiry: null, otpPurpose: null },
+      );
+
+      // Issue the full session JWT
+      const token = this.jwtService.sign({ id: user.id, email: user.email });
+
+      this.auditLogService
+        .log(user.id, AuditAction.SIGNIN, `2FA signin completed: ${user.email}`)
+        .catch(() => {});
+
+      return successResponse(
+        {
+          token,
+          userId:          user.id,
+          email:           user.email,
+          username:        user.username,
+          firstName:       user.firstName,
+          lastName:        user.lastName,
+          isEmailVerified: user.isEmailVerified,
+          is2FAEnabled:    user.is2FAEnabled,
+        },
+        'Signed in successfully.',
+      );
+    } catch (error: any) {
+      this.logger.error(`signinVerify2fa error: ${error.message}`, error.stack);
+      return errorResponse(error, error.message || '2FA signin verification failed');
     }
   }
 }

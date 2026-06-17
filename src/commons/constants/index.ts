@@ -81,8 +81,12 @@ export enum EmailJobType {
  */
 export enum OtpPurpose {
   EMAIL_VERIFICATION = 'EMAIL_VERIFICATION',
-  FORGOT_PASSWORD = 'FORGOT_PASSWORD',
-  CHANGE_PASSWORD = 'CHANGE_PASSWORD',
+  FORGOT_PASSWORD    = 'FORGOT_PASSWORD',
+  CHANGE_PASSWORD    = 'CHANGE_PASSWORD',
+  /** OTP sent to email when user initiates 2FA setup from account settings. */
+  TWO_FA_SETUP       = 'TWO_FA_SETUP',
+  /** OTP sent to email when a 2FA-enabled user attempts to sign in. */
+  TWO_FA_SIGNIN      = 'TWO_FA_SIGNIN',
 }
 
 // ── In-app notifications ──────────────────────────────────────────────────────

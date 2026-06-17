@@ -4,6 +4,7 @@ import { AuthService } from '../../user/services/auth.service';
 import { SignupDto } from '../dtos/signup.dto';
 import { SigninDto } from '../dtos/signin.dto';
 import { Verify2faDto } from '../dtos/verify-2fa.dto';
+import { Signin2faDto } from '../dtos/signin-2fa.dto';
 import { VerifyEmailDto } from '../dtos/verify-email.dto';
 import { ResendVerificationDto } from '../dtos/resend-verification.dto';
 import { ForgotPasswordDto } from '../dtos/forgot-password.dto';
@@ -15,17 +16,19 @@ import { route } from '../../../commons/routes';
 /**
  * AuthController maps HTTP routes to AuthService methods.
  *
- * Public routes (no JWT required):
+ * Public routes (no JWT):
  *   POST /api/auth/signup
  *   POST /api/auth/signin
  *   POST /api/auth/verify-email
  *   POST /api/auth/resend-verification
  *   POST /api/auth/forgot-password
  *   POST /api/auth/reset-password
+ *   POST /api/auth/2fa/signin-verify   ← completes the 2FA login challenge
  *
- * Private routes (JWT required — enforced by AuthMiddleware):
- *   POST /api/auth/2fa/generate
- *   POST /api/auth/2fa/verify
+ * Private routes (JWT required):
+ *   POST /api/auth/2fa/generate        ← sends OTP to email for 2FA setup
+ *   POST /api/auth/2fa/verify          ← verifies OTP and enables 2FA
+ *   POST /api/auth/2fa/disable         ← disables 2FA (no OTP required)
  *   POST /api/auth/change-password/request
  *   POST /api/auth/change-password/confirm
  */
@@ -34,7 +37,7 @@ import { route } from '../../../commons/routes';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  // ── Public endpoints ────────────────────────────────────────────────────────
+  // ── Public endpoints ─────────────────────────────────────────────────────────
 
   @Post(route.auth.POSTsignup.path)
   @HttpCode(HttpStatus.CREATED)
@@ -43,17 +46,34 @@ export class AuthController {
     return this.authService.signup(body);
   }
 
+  /**
+   * Sign in with email + password.
+   *
+   * If the account has 2FA enabled the response will be:
+   *   { status: true, data: { requiresTwoFactor: true, tempToken: '...' } }
+   *
+   * The client should detect requiresTwoFactor and prompt the user to enter
+   * the OTP that was sent to their email, then call POST /api/auth/2fa/signin-verify.
+   */
   @Post(route.auth.POSTsignin.path)
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Sign in with email and password' })
+  @ApiOperation({ summary: 'Sign in — returns JWT or 2FA challenge' })
   async signin(@Body() body: SigninDto) {
     return this.authService.signin(body);
   }
 
   /**
-   * Verifies the post-registration email OTP and marks the account verified.
-   * Body: { email, otp }
+   * Complete the 2FA signin challenge.
+   * Body: { tempToken, otp }
+   * On success returns the same payload as a normal signin (full JWT + profile).
    */
+  @Post(route.auth.POST2faSigninVerify.path)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify 2FA OTP to complete signin (public)' })
+  async signinVerify2fa(@Body() body: Signin2faDto) {
+    return this.authService.signinVerify2fa(body);
+  }
+
   @Post(route.auth.POSTverifyEmail.path)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify email address using the OTP sent after registration' })
@@ -61,11 +81,6 @@ export class AuthController {
     return this.authService.verifyEmail(body);
   }
 
-  /**
-   * Re-sends a fresh email-verification OTP.
-   * Always returns 200 to prevent user-enumeration.
-   * Body: { email }
-   */
   @Post(route.auth.POSTresendVerification.path)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Resend the email-verification OTP' })
@@ -87,24 +102,46 @@ export class AuthController {
     return this.authService.resetPassword(body);
   }
 
-  // ── Authenticated endpoints (JWT required) ──────────────────────────────────
+  // ── Authenticated endpoints (JWT required) ───────────────────────────────────
 
+  /**
+   * Initiates 2FA setup by sending a 6-digit OTP to the user's email.
+   * The user must then call POST /api/auth/2fa/verify with the OTP to
+   * confirm and enable 2FA on their account.
+   */
   @Post(route.auth.POST2faGenerate.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Generate a TOTP secret and return the QR URI (requires auth)' })
+  @ApiOperation({ summary: 'Send 2FA setup OTP to email (requires auth)' })
   async generate2fa(@GetUser() user: any) {
     return this.authService.generate2fa(user.id);
   }
 
+  /**
+   * Verifies the 2FA setup OTP (TWO_FA_SETUP purpose) and enables 2FA.
+   * Body: { code } — the 6-digit OTP received by email.
+   */
   @Post(route.auth.POST2faVerify.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Verify TOTP code and enable 2FA (requires auth)' })
+  @ApiOperation({ summary: 'Verify 2FA setup OTP and enable 2FA (requires auth)' })
   async verify2fa(@GetUser() user: any, @Body() body: Verify2faDto) {
     return this.authService.verify2fa(user.id, body);
   }
 
+  /**
+   * Disables 2FA on the account.  No OTP confirmation is needed — the user
+   * is already authenticated via JWT.
+   */
+  @Post(route.auth.POST2faDisable.path)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Disable 2FA on the account (requires auth)' })
+  async disable2fa(@GetUser() user: any) {
+    return this.authService.disable2fa(user.id);
+  }
+
+  /** Sends a change-password OTP to the authenticated user's email. */
   @Post(route.auth.POSTchangePasswordRequest.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -113,6 +150,7 @@ export class AuthController {
     return this.authService.changePasswordRequest(user.id);
   }
 
+  /** Confirms the password change using the OTP and new password. */
   @Post(route.auth.POSTchangePasswordConfirm.path)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()

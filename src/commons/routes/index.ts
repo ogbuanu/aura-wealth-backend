@@ -18,6 +18,8 @@ export const route = {
     POSTsignin:                { name: 'POSTsignin',                path: 'api/auth/signin',                    method: RequestMethod.POST },
     POST2faGenerate:           { name: 'POST2faGenerate',           path: 'api/auth/2fa/generate',              method: RequestMethod.POST },
     POST2faVerify:             { name: 'POST2faVerify',             path: 'api/auth/2fa/verify',                method: RequestMethod.POST },
+    POST2faDisable:            { name: 'POST2faDisable',            path: 'api/auth/2fa/disable',               method: RequestMethod.POST },
+    POST2faSigninVerify:       { name: 'POST2faSigninVerify',       path: 'api/auth/2fa/signin-verify',         method: RequestMethod.POST },
     POSTforgotPassword:        { name: 'POSTforgotPassword',        path: 'api/auth/forgot-password',           method: RequestMethod.POST },
     POSTresetPassword:         { name: 'POSTresetPassword',         path: 'api/auth/reset-password',            method: RequestMethod.POST },
     POSTverifyEmail:           { name: 'POSTverifyEmail',           path: 'api/auth/verify-email',              method: RequestMethod.POST },
@@ -66,10 +68,10 @@ export const route = {
  */
 export function getPrivateRoutes(): RouteType[] {
   return [
-    route.auth.POST2faGenerate,
-    route.auth.POST2faVerify,
-    route.auth.POSTverifyEmail,
-    route.auth.POSTresendVerification,
+    route.auth.POST2faGenerate,   // request 2FA setup OTP (authenticated)
+    route.auth.POST2faVerify,     // verify setup OTP + enable 2FA (authenticated)
+    route.auth.POST2faDisable,    // disable 2FA (authenticated)
+    // verify-email and resend-verification are PUBLIC (user has no JWT yet)
     route.auth.POSTchangePasswordRequest,
     route.auth.POSTchangePasswordConfirm,
     ...Object.values(route.kyc),
